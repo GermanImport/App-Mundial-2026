@@ -1,0 +1,372 @@
+import streamlit as st
+import pandas as pd
+import hashlib
+import io
+from datetime import datetime, timezone, timedelta
+from supabase import create_client
+
+# =========================================================
+# CONFIG
+# =========================================================
+st.set_page_config(page_title="Mundial 2026 by Friends", page_icon="⚽", layout="wide")
+
+sb = create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+ADMIN_PASS_HASH = hashlib.sha256(st.secrets["ADMIN_PASS"].encode()).hexdigest()
+TZ = timezone(timedelta(hours=1))  # Lisboa (UTC+1 simplificado; DST ignorada)
+
+PTS_EXACT = 5
+PTS_WINNER = 3
+
+# =========================================================
+# CALENDÁRIO — 104 jogos
+# =========================================================
+@st.cache_data
+def get_jogos():
+    return [
+        {"id":1,"grupo":"A","data":"11/06","hora":"20:00","eq_a":"México","eq_b":"África do Sul"},
+        {"id":2,"grupo":"A","data":"11/06","hora":"23:00","eq_a":"Coreia do Sul","eq_b":"Chéquia"},
+        {"id":3,"grupo":"A","data":"18/06","hora":"17:00","eq_a":"Chéquia","eq_b":"África do Sul"},
+        {"id":4,"grupo":"A","data":"18/06","hora":"22:00","eq_a":"México","eq_b":"Coreia do Sul"},
+        {"id":5,"grupo":"A","data":"24/06","hora":"22:00","eq_a":"Chéquia","eq_b":"México"},
+        {"id":6,"grupo":"A","data":"24/06","hora":"22:00","eq_a":"África do Sul","eq_b":"Coreia do Sul"},
+        {"id":7,"grupo":"B","data":"12/06","hora":"20:00","eq_a":"Canadá","eq_b":"Bósnia-Herzegovina"},
+        {"id":8,"grupo":"B","data":"13/06","hora":"20:00","eq_a":"Catar","eq_b":"Suíça"},
+        {"id":9,"grupo":"B","data":"18/06","hora":"20:00","eq_a":"Suíça","eq_b":"Bósnia-Herzegovina"},
+        {"id":10,"grupo":"B","data":"18/06","hora":"23:00","eq_a":"Canadá","eq_b":"Catar"},
+        {"id":11,"grupo":"B","data":"24/06","hora":"20:00","eq_a":"Suíça","eq_b":"Canadá"},
+        {"id":12,"grupo":"B","data":"24/06","hora":"20:00","eq_a":"Bósnia-Herzegovina","eq_b":"Catar"},
+        {"id":13,"grupo":"C","data":"13/06","hora":"23:00","eq_a":"Brasil","eq_b":"Marrocos"},
+        {"id":14,"grupo":"C","data":"13/06","hora":"01:30","eq_a":"Haiti","eq_b":"Escócia"},
+        {"id":15,"grupo":"C","data":"19/06","hora":"23:00","eq_a":"Brasil","eq_b":"Haiti"},
+        {"id":16,"grupo":"C","data":"19/06","hora":"23:00","eq_a":"Escócia","eq_b":"Marrocos"},
+        {"id":17,"grupo":"C","data":"24/06","hora":"23:00","eq_a":"Escócia","eq_b":"Brasil"},
+        {"id":18,"grupo":"C","data":"24/06","hora":"23:00","eq_a":"Marrocos","eq_b":"Haiti"},
+        {"id":19,"grupo":"D","data":"12/06","hora":"22:00","eq_a":"EUA","eq_b":"Paraguai"},
+        {"id":20,"grupo":"D","data":"13/06","hora":"01:00","eq_a":"Austrália","eq_b":"Turquia"},
+        {"id":21,"grupo":"D","data":"19/06","hora":"01:00","eq_a":"Turquia","eq_b":"Paraguai"},
+        {"id":22,"grupo":"D","data":"19/06","hora":"20:00","eq_a":"EUA","eq_b":"Austrália"},
+        {"id":23,"grupo":"D","data":"25/06","hora":"23:00","eq_a":"Turquia","eq_b":"EUA"},
+        {"id":24,"grupo":"D","data":"25/06","hora":"23:00","eq_a":"Paraguai","eq_b":"Austrália"},
+        {"id":25,"grupo":"E","data":"14/06","hora":"18:00","eq_a":"Alemanha","eq_b":"Curaçau"},
+        {"id":26,"grupo":"E","data":"14/06","hora":"00:00","eq_a":"Costa do Marfim","eq_b":"Equador"},
+        {"id":27,"grupo":"E","data":"20/06","hora":"21:00","eq_a":"Alemanha","eq_b":"Costa do Marfim"},
+        {"id":28,"grupo":"E","data":"20/06","hora":"01:00","eq_a":"Equador","eq_b":"Curaçau"},
+        {"id":29,"grupo":"E","data":"25/06","hora":"21:00","eq_a":"Equador","eq_b":"Alemanha"},
+        {"id":30,"grupo":"E","data":"25/06","hora":"21:00","eq_a":"Curaçau","eq_b":"Costa do Marfim"},
+        {"id":31,"grupo":"F","data":"14/06","hora":"21:00","eq_a":"Países Baixos","eq_b":"Japão"},
+        {"id":32,"grupo":"F","data":"14/06","hora":"23:00","eq_a":"Suécia","eq_b":"Tunísia"},
+        {"id":33,"grupo":"F","data":"20/06","hora":"18:00","eq_a":"Países Baixos","eq_b":"Suécia"},
+        {"id":34,"grupo":"F","data":"20/06","hora":"01:00","eq_a":"Tunísia","eq_b":"Japão"},
+        {"id":35,"grupo":"F","data":"25/06","hora":"00:00","eq_a":"Tunísia","eq_b":"Países Baixos"},
+        {"id":36,"grupo":"F","data":"25/06","hora":"00:00","eq_a":"Japão","eq_b":"Suécia"},
+        {"id":37,"grupo":"G","data":"15/06","hora":"20:00","eq_a":"Bélgica","eq_b":"Egito"},
+        {"id":38,"grupo":"G","data":"15/06","hora":"22:00","eq_a":"Irão","eq_b":"Nova Zelândia"},
+        {"id":39,"grupo":"G","data":"21/06","hora":"20:00","eq_a":"Bélgica","eq_b":"Irão"},
+        {"id":40,"grupo":"G","data":"21/06","hora":"22:00","eq_a":"Nova Zelândia","eq_b":"Egito"},
+        {"id":41,"grupo":"G","data":"26/06","hora":"00:00","eq_a":"Nova Zelândia","eq_b":"Bélgica"},
+        {"id":42,"grupo":"G","data":"26/06","hora":"00:00","eq_a":"Egito","eq_b":"Irão"},
+        {"id":43,"grupo":"H","data":"15/06","hora":"17:00","eq_a":"Espanha","eq_b":"Cabo Verde"},
+        {"id":44,"grupo":"H","data":"15/06","hora":"23:00","eq_a":"Arábia Saudita","eq_b":"Uruguai"},
+        {"id":45,"grupo":"H","data":"21/06","hora":"17:00","eq_a":"Espanha","eq_b":"Arábia Saudita"},
+        {"id":46,"grupo":"H","data":"21/06","hora":"23:00","eq_a":"Uruguai","eq_b":"Cabo Verde"},
+        {"id":47,"grupo":"H","data":"26/06","hora":"01:00","eq_a":"Cabo Verde","eq_b":"Arábia Saudita"},
+        {"id":48,"grupo":"H","data":"26/06","hora":"01:00","eq_a":"Uruguai","eq_b":"Espanha"},
+        {"id":49,"grupo":"I","data":"16/06","hora":"20:00","eq_a":"França","eq_b":"Senegal"},
+        {"id":50,"grupo":"I","data":"16/06","hora":"23:00","eq_a":"Iraque","eq_b":"Noruega"},
+        {"id":51,"grupo":"I","data":"22/06","hora":"22:00","eq_a":"França","eq_b":"Iraque"},
+        {"id":52,"grupo":"I","data":"22/06","hora":"01:00","eq_a":"Noruega","eq_b":"Senegal"},
+        {"id":53,"grupo":"I","data":"26/06","hora":"20:00","eq_a":"Noruega","eq_b":"França"},
+        {"id":54,"grupo":"I","data":"26/06","hora":"20:00","eq_a":"Senegal","eq_b":"Iraque"},
+        {"id":55,"grupo":"J","data":"16/06","hora":"22:00","eq_a":"Argentina","eq_b":"Argélia"},
+        {"id":56,"grupo":"J","data":"16/06","hora":"01:00","eq_a":"Áustria","eq_b":"Jordânia"},
+        {"id":57,"grupo":"J","data":"22/06","hora":"18:00","eq_a":"Argentina","eq_b":"Áustria"},
+        {"id":58,"grupo":"J","data":"22/06","hora":"00:00","eq_a":"Jordânia","eq_b":"Argélia"},
+        {"id":59,"grupo":"J","data":"27/06","hora":"23:00","eq_a":"Jordânia","eq_b":"Argentina"},
+        {"id":60,"grupo":"J","data":"27/06","hora":"23:00","eq_a":"Argélia","eq_b":"Áustria"},
+        {"id":61,"grupo":"K","data":"17/06","hora":"18:00","eq_a":"Portugal","eq_b":"RD Congo"},
+        {"id":62,"grupo":"K","data":"17/06","hora":"23:00","eq_a":"Uzbequistão","eq_b":"Colômbia"},
+        {"id":63,"grupo":"K","data":"23/06","hora":"18:00","eq_a":"Portugal","eq_b":"Uzbequistão"},
+        {"id":64,"grupo":"K","data":"23/06","hora":"23:00","eq_a":"Colômbia","eq_b":"RD Congo"},
+        {"id":65,"grupo":"K","data":"27/06","hora":"00:30","eq_a":"Colômbia","eq_b":"Portugal"},
+        {"id":66,"grupo":"K","data":"27/06","hora":"00:30","eq_a":"RD Congo","eq_b":"Uzbequistão"},
+        {"id":67,"grupo":"L","data":"17/06","hora":"21:00","eq_a":"Inglaterra","eq_b":"Croácia"},
+        {"id":68,"grupo":"L","data":"17/06","hora":"00:00","eq_a":"Gana","eq_b":"Panamá"},
+        {"id":69,"grupo":"L","data":"23/06","hora":"21:00","eq_a":"Inglaterra","eq_b":"Gana"},
+        {"id":70,"grupo":"L","data":"23/06","hora":"00:00","eq_a":"Panamá","eq_b":"Croácia"},
+        {"id":71,"grupo":"L","data":"27/06","hora":"22:00","eq_a":"Panamá","eq_b":"Inglaterra"},
+        {"id":72,"grupo":"L","data":"27/06","hora":"22:00","eq_a":"Croácia","eq_b":"Gana"},
+        # Eliminatórias — placeholders editáveis pelo admin
+        *[{"id":72+i,"grupo":"R32","data":"28/06","hora":"—","eq_a":f"R32-{i} A","eq_b":f"R32-{i} B"} for i in range(1,17)],
+        *[{"id":88+i,"grupo":"OIT","data":"04/07","hora":"—","eq_a":f"OIT-{i} A","eq_b":f"OIT-{i} B"} for i in range(1,9)],
+        *[{"id":96+i,"grupo":"QF","data":"09/07","hora":"—","eq_a":f"QF-{i} A","eq_b":f"QF-{i} B"} for i in range(1,5)],
+        *[{"id":100+i,"grupo":"SF","data":"14/07","hora":"—","eq_a":f"SF-{i} A","eq_b":f"SF-{i} B"} for i in range(1,3)],
+        {"id":103,"grupo":"3LUG","data":"18/07","hora":"—","eq_a":"Perdedor SF-1","eq_b":"Perdedor SF-2"},
+        {"id":104,"grupo":"FINAL","data":"19/07","hora":"—","eq_a":"Vencedor SF-1","eq_b":"Vencedor SF-2"},
+    ]
+
+# =========================================================
+# HELPERS
+# =========================================================
+def hash_pin(p): return hashlib.sha256(str(p).encode()).hexdigest()
+
+def parse_dt(data, hora):
+    if hora in ("—", "A definir", ""): return None
+    try: return datetime.strptime(f"2026/{data} {hora}", "%Y/%d/%m %H:%M").replace(tzinfo=TZ)
+    except: return None
+
+def jogo_bloqueado(j):
+    dt = parse_dt(j["data"], j["hora"])
+    return dt is not None and datetime.now(TZ) >= dt
+
+def pontos(pa, pb, ra, rb):
+    try: pa, pb, ra, rb = int(pa), int(pb), int(ra), int(rb)
+    except: return 0
+    if pa == ra and pb == rb: return PTS_EXACT
+    if (pa-pb > 0) == (ra-rb > 0) and (pa-pb < 0) == (ra-rb < 0) and (pa == pb) == (ra == rb):
+        return PTS_WINNER
+    return 0
+
+@st.cache_data(ttl=10)
+def load_users(): return sb.table("users").select("nome").execute().data or []
+
+@st.cache_data(ttl=10)
+def load_preds(): return sb.table("predictions").select("*").execute().data or []
+
+@st.cache_data(ttl=5)
+def load_results(): return {r["jogo_id"]: r for r in (sb.table("results").select("*").execute().data or [])}
+
+def invalidate(): load_users.clear(); load_preds.clear(); load_results.clear()
+
+# =========================================================
+# SESSION
+# =========================================================
+ss = st.session_state
+ss.setdefault("user", None)
+ss.setdefault("admin", False)
+
+# =========================================================
+# SIDEBAR
+# =========================================================
+with st.sidebar:
+    st.title("⚽ Mundial 2026")
+    st.caption("by Friends")
+
+    if ss.user:
+        st.success(f"👤 {ss.user}")
+        if st.button("🚪 Sair", use_container_width=True):
+            ss.user = None; ss.admin = False; st.rerun()
+    else:
+        st.info("Não autenticado")
+
+    menu = st.radio("Menu", ["🏠 Início", "🔑 Entrar / Inscrever", "⚽ Palpites", "📊 Ranking", "📜 Regras"], label_visibility="collapsed")
+
+    st.divider()
+    with st.expander("🔐 Admin"):
+        if not ss.admin:
+            pw = st.text_input("Password", type="password", key="_pw")
+            if st.button("Entrar", key="_adm_login"):
+                if hashlib.sha256(pw.encode()).hexdigest() == ADMIN_PASS_HASH:
+                    ss.admin = True; st.rerun()
+                else: st.error("Errada.")
+        else:
+            st.success("Admin ativo")
+            if st.button("Sair Admin"): ss.admin = False; st.rerun()
+
+# =========================================================
+# ÍNICIO
+# =========================================================
+if menu == "🏠 Início":
+    st.title("🏆 Bolão Mundial 2026")
+    st.caption("11 Junho → 19 Julho · EUA · México · Canadá · 104 jogos · 48 seleções")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Jogadores", len(load_users()))
+    c2.metric("Palpites submetidos", len(load_preds()))
+    c3.metric("Resultados oficiais", len(load_results()))
+    st.markdown("""
+    **Como jogar** · Inscreve-te com nome + PIN → submete palpites até ao início de cada jogo → ganha pontos:
+    - **5 pts** resultado exato · **3 pts** vencedor/empate correto · **0 pts** erro.
+    """)
+    url = st.secrets.get("APP_URL", "")
+    if url:
+        st.divider()
+        st.subheader("📲 Convida amigos")
+        st.code(url, language=None)
+        try:
+            import qrcode
+            qr = qrcode.make(url); buf = io.BytesIO(); qr.save(buf, "PNG")
+            st.image(buf.getvalue(), width=200)
+        except ImportError: pass
+
+# =========================================================
+# LOGIN / REGISTO (unificado)
+# =========================================================
+elif menu == "🔑 Entrar / Inscrever":
+    st.title("🔑 Entrar / Inscrever")
+    tab1, tab2 = st.tabs(["Entrar", "Criar conta"])
+
+    with tab1:
+        n = st.text_input("Nome", key="li_n")
+        p = st.text_input("PIN", type="password", max_chars=8, key="li_p")
+        if st.button("Entrar", type="primary"):
+            r = sb.table("users").select("pin").eq("nome", n.strip()).execute().data
+            if r and r[0]["pin"] == hash_pin(p):
+                ss.user = n.strip(); invalidate(); st.rerun()
+            else: st.error("Nome ou PIN incorretos.")
+
+    with tab2:
+        n2 = st.text_input("Nome (único)", key="r_n")
+        p1 = st.text_input("PIN (4-8 dígitos)", type="password", max_chars=8, key="r_p1")
+        p2 = st.text_input("Confirmar PIN", type="password", max_chars=8, key="r_p2")
+        if st.button("Criar conta"):
+            if not n2.strip() or len(p1) < 4: st.error("Nome obrigatório, PIN ≥ 4 chars.")
+            elif p1 != p2: st.error("PINs não coincidem.")
+            else:
+                try:
+                    sb.table("users").insert({"nome": n2.strip(), "pin": hash_pin(p1)}).execute()
+                    invalidate(); ss.user = n2.strip()
+                    st.success("Conta criada!"); st.rerun()
+                except Exception as e: st.error(f"Nome já existe ou erro: {e}")
+
+# =========================================================
+# PALPITES
+# =========================================================
+elif menu == "⚽ Palpites":
+    if not ss.user:
+        st.warning("Entra primeiro."); st.stop()
+
+    st.title(f"⚽ Palpites · {ss.user}")
+    jogos = get_jogos()
+    results = load_results()
+    meus = {p["jogo_id"]: p for p in load_preds() if p["user_nome"] == ss.user}
+
+    fases = {
+        "Fase de Grupos": lambda g: g in list("ABCDEFGHIJKL"),
+        "16avos (R32)": lambda g: g == "R32",
+        "Oitavos": lambda g: g == "OIT",
+        "Quartos": lambda g: g == "QF",
+        "Meias-finais": lambda g: g == "SF",
+        "3º lugar & Final": lambda g: g in ("3LUG", "FINAL"),
+    }
+
+    for fase, flt in fases.items():
+        lista = [j for j in jogos if flt(j["grupo"])]
+        palpitados = sum(1 for j in lista if j["id"] in meus)
+        with st.expander(f"📁 {fase} — {palpitados}/{len(lista)} palpites"):
+            for j in lista:
+                bloq = jogo_bloqueado(j)
+                tem_res = j["id"] in results
+                meu = meus.get(j["id"])
+                va = int(meu["gol_a"]) if meu else 0
+                vb = int(meu["gol_b"]) if meu else 0
+
+                header = f"**{j['eq_a']}** vs **{j['eq_b']}**  ·  {j['data']} {j['hora']}  ·  Gr.{j['grupo']}"
+                if tem_res:
+                    r = results[j["id"]]
+                    pts = pontos(va, vb, r["res_a"], r["res_b"]) if meu else 0
+                    emoji = "🎯" if pts == PTS_EXACT else "✅" if pts == PTS_WINNER else "❌" if meu else "⏸️"
+                    st.markdown(f"{header}  \n{emoji} Real **{r['res_a']}-{r['res_b']}** · Palpite **{va}-{vb}** · **{pts} pts**")
+                elif bloq:
+                    st.markdown(f"{header}  \n🔒 Bloqueado · Palpite **{va}-{vb}**" if meu else f"{header}  \n🔒 Bloqueado · sem palpite")
+                else:
+                    st.markdown(header)
+                    c1, c2, c3, c4 = st.columns([1,1,1,2])
+                    ga = c1.number_input("A", 0, 20, va, key=f"a{j['id']}", label_visibility="collapsed")
+                    c2.markdown("<div style='text-align:center;padding-top:8px'>×</div>", unsafe_allow_html=True)
+                    gb = c3.number_input("B", 0, 20, vb, key=f"b{j['id']}", label_visibility="collapsed")
+                    if c4.button("💾 Guardar", key=f"s{j['id']}"):
+                        sb.table("predictions").upsert({"user_nome": ss.user, "jogo_id": j["id"], "gol_a": ga, "gol_b": gb}).execute()
+                        invalidate(); st.toast(f"✓ {j['eq_a']} {ga}-{gb} {j['eq_b']}"); st.rerun()
+                st.divider()
+
+# =========================================================
+# RANKING
+# =========================================================
+elif menu == "📊 Ranking":
+    st.title("📊 Ranking")
+    users = load_users(); preds = load_preds(); results = load_results()
+
+    if not users: st.info("Sem jogadores."); st.stop()
+    if not results: st.info("Ranking disponível após 1º resultado oficial."); st.stop()
+
+    preds_by_user = {}
+    for p in preds: preds_by_user.setdefault(p["user_nome"], {})[p["jogo_id"]] = p
+
+    rows = []
+    for u in users:
+        n = u["nome"]; tot = ex = win = 0
+        for jid, r in results.items():
+            p = preds_by_user.get(n, {}).get(jid)
+            if not p: continue
+            pt = pontos(p["gol_a"], p["gol_b"], r["res_a"], r["res_b"])
+            tot += pt
+            if pt == PTS_EXACT: ex += 1
+            elif pt == PTS_WINNER: win += 1
+        rows.append({"Jogador": n, "Pontos": tot, "🎯 Exatos": ex, "✅ Vencedor": win})
+
+    df = pd.DataFrame(rows).sort_values(["Pontos", "🎯 Exatos"], ascending=False).reset_index(drop=True)
+    df.index = df.index + 1
+
+    medal = {1:"🥇", 2:"🥈", 3:"🥉"}
+    for i, r in df.iterrows():
+        st.markdown(f"### {medal.get(i, f'{i}º')} {r['Jogador']} — **{r['Pontos']} pts**")
+        st.caption(f"🎯 {r['🎯 Exatos']} exatos · ✅ {r['✅ Vencedor']} vencedores")
+
+    st.divider()
+    st.dataframe(df, use_container_width=True)
+
+# =========================================================
+# REGRAS
+# =========================================================
+elif menu == "📜 Regras":
+    st.title("📜 Regras")
+    st.markdown(f"""
+| Evento | Pontos |
+|---|---|
+| Resultado exato | **{PTS_EXACT}** |
+| Acerto vencedor / empate | **{PTS_WINNER}** |
+| Erro | 0 |
+
+- Palpites **bloqueiam automaticamente** no momento do apito inicial (data+hora do jogo, TZ Lisboa).
+- Podes **editar** o palpite as vezes que quiseres até esse momento.
+- **Desempate**: maior nº de resultados exatos.
+- Jogos da fase eliminatória têm equipas genéricas até o admin as atualizar.
+""")
+
+# =========================================================
+# ADMIN PANEL
+# =========================================================
+if ss.admin:
+    st.sidebar.divider()
+    with st.sidebar.expander("🛠️ Inserir resultado", expanded=True):
+        jogos = get_jogos()
+        results = load_results()
+        opts = {f"#{j['id']} {j['eq_a']} vs {j['eq_b']} ({j['data']})": j["id"] for j in jogos}
+        sel = st.selectbox("Jogo", list(opts.keys()), key="_a_sel")
+        jid = opts[sel]
+        cur = results.get(jid, {})
+        ra = st.number_input("Golos A", 0, 20, int(cur.get("res_a", 0)), key="_a_ra")
+        rb = st.number_input("Golos B", 0, 20, int(cur.get("res_b", 0)), key="_a_rb")
+        c1, c2 = st.columns(2)
+        if c1.button("💾 Publicar", type="primary", use_container_width=True):
+            sb.table("results").upsert({"jogo_id": jid, "res_a": ra, "res_b": rb}).execute()
+            invalidate(); st.toast("Resultado publicado"); st.rerun()
+        if jid in results and c2.button("🗑️ Apagar", use_container_width=True):
+            sb.table("results").delete().eq("jogo_id", jid).execute()
+            invalidate(); st.toast("Apagado"); st.rerun()
+
+    with st.sidebar.expander("👥 Jogadores"):
+        users = load_users()
+        if users:
+            rem = st.selectbox("Remover", [u["nome"] for u in users], key="_a_rem")
+            if st.button("🗑️ Remover jogador"):
+                sb.table("users").delete().eq("nome", rem).execute()
+                invalidate(); st.toast(f"{rem} removido"); st.rerun()
+
+    with st.sidebar.expander("📥 Export CSV"):
+        preds = load_preds()
+        if preds:
+            csv = pd.DataFrame(preds).to_csv(index=False)
+            st.download_button("Palpites", csv, "palpites.csv", "text/csv")
+        if load_results():
+            csv_r = pd.DataFrame(list(load_results().values())).to_csv(index=False)
+            st.download_button("Resultados", csv_r, "resultados.csv", "text/csv")
